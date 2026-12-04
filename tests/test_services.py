@@ -10,6 +10,7 @@ from testbed.gateway import create_gateway, targets
 from testbed.node import create_node
 from testbed.service import _lifetime
 from testbed.settings import Settings, load_settings
+from testbed.tokens import TYPE_ACCESS
 from tests.conftest import ENTITLEMENT, LS_ENV, FakeProvider, FakeResponse
 
 TRACE = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
@@ -235,6 +236,7 @@ def test_gateway_exchanges_and_forwards(
     assert report["service"] == "gateway"
     assert report["policy"] == "off"
     assert report["hop_limit"] == 5
+    assert provider.posts[-1][1]["requested_token_type"] == TYPE_ACCESS
     assert report["exchange"]["issued"]["claims"]["aud"] == ["id-node"]
     assert report["next"]["service"] == "node"
     assert report["next"]["hop_limit"] == 4
@@ -553,3 +555,30 @@ def test_entitlement_claims_can_be_configured(provider: FakeProvider) -> None:
     response = client.get("/report", headers=_bearer(provider.mint()))
     assert response.status_code == 200
     assert response.get_json()["entitlements"]["claims"] == ["groups"]
+
+
+@pytest.mark.parametrize(
+    ("required", "released"),
+    [
+        (ENTITLEMENT, f"{ENTITLEMENT}#aai.lifescience-ri.eu"),
+        (f"{ENTITLEMENT}#aai.lifescience-ri.eu", ENTITLEMENT),
+        (f"{ENTITLEMENT}#aai.lifescience-ri.eu", f"{ENTITLEMENT}#other.example"),
+    ],
+    ids=["released has authority", "required has authority", "different authorities"],
+)
+def test_entitlement_comparison_ignores_authority(
+    provider: FakeProvider, required: str, released: str
+) -> None:
+    """The `#<AUTHORITY>` suffix is ignored when matching entitlements (AARC-G069).
+
+    Args:
+        provider: Fake provider.
+        required: Configured required entitlement.
+        released: Entitlement released by user info.
+    """
+    env = {**LS_ENV, "TESTBED_REQUIRED_ENTITLEMENT": required}
+    client = create_node(load_settings(env, "lslogin"), provider).test_client()
+    provider.entitlements["user-1"] = [released]
+    response = client.get("/report", headers=_bearer(provider.mint()))
+    assert response.status_code == 200
+    assert response.get_json()["policy"] == "allowed"
