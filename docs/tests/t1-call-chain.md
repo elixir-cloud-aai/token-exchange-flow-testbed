@@ -107,6 +107,8 @@ Or how else does the next hop's ID get into `aud`?
 - **Yes:** FOCA's outgoing exchange names targets by client ID, and the token flow of [proTES #391](https://github.com/elixir-cloud-aai/proTES/issues/391) stands.
 - **No:** the `aud` rule and URL indicators clash, and chains can't work ([C3](../testbed/assumptions.md#constraints)). This blocks #391's token flow until one of them changes. proTES 0.5.0's architecture stays the fallback.
 
+**Answered (2026-12-04): yes.** Bare client IDs were added as resource indicators by the LS Login operators ([A14](../testbed/assumptions.md#assumptions)) and are accepted in both `audience` and `resource`, placing the target's client ID (alongside the exchanging client's ID) into `aud`. Note that LS Login requires `requested_token_type=urn:ietf:params:oauth:token-type:access_token` on exchange requests (`400 invalid_request` without it).
+
 ### Can a token with only a URL in `aud` be exchanged again?
 
 We expect not, since the exchanging client's ID must be in `aud`.
@@ -114,21 +116,27 @@ We expect not, since the exchanging client's ID must be in `aud`.
 - **No:** tokens for a service that forwards must carry its client ID. URL forms only work for the last hop.
 - **Yes:** the `aud` rule is looser than described, and either form works. Then we need to know how LS Login maps a URL to a client.
 
+**Answered (2026-12-04): yes.** Contrary to expectation 5, `gateway` exchanged `to-gw-url` (whose `aud` held `[<client ID>, "https://tx-test-gateway.elixir-on.cloud/"]`, without `<gateway ID>`) for `node`, and the call completed with `200`. How LS Login maps the URL resource indicator back to the exchanging client remains to be confirmed with the LS Login team.
+
 ### Which parameter names the target: `audience`, `resource` or both?
 
 The LS Login team says that both are validated (2026-11-03). The outcome decides the default of FOCA's outgoing exchange, and what ends up in `aud` for each.
+
+**Answered (2026-12-04): both work, individually or together.** Passing a bare client ID in `audience` or `resource` produces the same `aud` (`[<exchanging client ID>, <target ID>]`); passing a URL in `resource` puts the URL in `aud`; passing both puts all three values in `aud`. `TESTBED_TARGET_PARAM=audience` is kept for T2–T5.
 
 ### What's in `client_id` after an exchange?
 
 - **The exchanging client:** nodes can allow-list their callers with FOCA's `security.auth.clients`. As `sub` is the user, FOCA treats them as user tokens, which is right.
 - **The original client:** nodes can't see even the last hop. That goes into #391's "Identity and tracing".
 
+**Answered (2026-12-04): the exchanging client.** At each hop, `client_id` in the exchanged token is set to the client that called the exchange (`<client ID>` at `orchestrator`/`gateway`, `<orchestrator ID>` at `gateway` in the chained run, and `<gateway ID>` at `node`).
+
 ### Do exchanged tokens have the same `typ`, `alg` and keys as login tokens?
 
 - **Yes:** nothing changes.
 - **No:** FOCA's settings `token_types` and `algorithms` have to allow them, on every node. That would go into the operator docs, or get fixed on LS Login's side.
 
-**Answered for `typ`: no.** Exchanged tokens carry `typ: JWT`, not `at+jwt`, and so do login tokens of LS Login's new proxy (seen in a run on 2026-11-18, [#10](https://github.com/elixir-cloud-aai/token-exchange-flow-testbed/issues/10)). The services refuse them with the reason `type`, so the chain stops at the gateway. To go on, accept `JWT` with `TESTBED_TOKEN_TYPES` ([Token types](../setup/configuration.md#token-types)), and record which tokens carry which type, under `typ` in [What to record](#what-to-record). `alg` and keys weren't reported as different; the call through the gateway shows whether they are.
+**Answered for `typ`: no; for `alg` and keys: yes (2026-12-04).** Exchanged tokens carry `typ: JWT`, not `at+jwt`, and so do login tokens of LS Login's new proxy (seen in a run on 2026-11-18, [#10](https://github.com/elixir-cloud-aai/token-exchange-flow-testbed/issues/10)). The services refuse them with the reason `type`, so the chain stops at the gateway. To go on, accept `JWT` with `TESTBED_TOKEN_TYPES` ([Token types](../setup/configuration.md#token-types)), and record which tokens carry which type, under `typ` in [What to record](#what-to-record). Both login and exchanged tokens use `alg: RS256` and `kid: rsa1`, and passed FOCA-equivalent validation at every hop once `JWT` was accepted.
 
 **What it changes:** FOCA nodes must set `security.auth.token_types` the same way, to `at+jwt`, `application/at+jwt` and `JWT`. That also lets ID tokens of the same issuer through, so that only `aud` tells them apart. FOCA's default stays as it is; whether LS Login can issue `at+jwt` goes into the proposals for LS Login ([#17](https://github.com/elixir-cloud-aai/token-exchange-flow-testbed/issues/17)).
 
@@ -139,16 +147,18 @@ Discovery at `/oidc/` lists the auth method `none`, and at `/cas/oidc` doesn't (
 - **Yes:** Krini's backend can wait.
 - **No:** the backend comes with proTES 0.6.0, as #391 expects. No FOCA change either way.
 
+**Still open (2026-12-04):** no separate public client was registered.
+
 ## What to record
 
 | Step | Record | Result |
 |---|---|---|
-| Provider and clients | Provider, grant types, and which entitlement scopes and claims are listed | |
-| Login | `sub`, `typ`, `aud`, `client_id`, `exp` minus `iat`, whether there's a refresh token, what the consent page lists, and whether it mentions offline access | |
-| Hop 1 | Which parameter works, `aud`, `client_id`, `azp`, `exp` minus `iat`, `scope`, `typ` | |
-| URL form | `aud`, the status of the call | |
-| Hop 2 | `client_id` at each hop, `exp` minus `iat` at the node | |
-| Which form names the node | Which of the four exchanges worked, `aud` of that token, the status of `call node`, and the `TESTBED_TARGET_PARAM` set for T2-T5 | |
-| Orchestrator | Status, `aud` at each hop | |
-| Public client | Both results, and the error if any; "not registered" without a public client | |
-| Registration app | What it accepted, and anything that needed approval | |
+| Provider and clients | Provider, grant types, and which entitlement scopes and claims are listed | Provider `lslogin` (`https://login.aai.lifescience-ri.eu/oidc/`, `ls_login_rules_emulated: false`), 4 confidential clients (no separate public client). `grant_types_supported`: `authorization_code`, `implicit`, `client_credentials`, `refresh_token`, `urn:ietf:params:oauth:grant-type:token-exchange`, `urn:ietf:params:oauth:grant-type:device_code`. Both `entitlements` and `eduperson_entitlement` are listed in `scopes_supported` and `claims_supported`. |
+| Login | `sub`, `typ`, `aud`, `client_id`, `exp` minus `iat`, whether there's a refresh token, what the consent page lists, and whether it mentions offline access | `sub`: `<sub of account A>` (`<hex>@lifescience-ri.eu`); `typ`: `at+jwt` (`alg: RS256`, `kid: rsa1`); `aud`: `<client ID>`; `client_id`: `<client ID>`; `exp - iat`: `3600` s (`expires_in: 3599`); refresh token: yes (`typ: JWT`, `aud: <client ID>`, 31 days / `2678400` s). Consent page: _to be filled in_. |
+| Hop 1 | Which parameter works, `aud`, `client_id`, `azp`, `exp` minus `iat`, `scope`, `typ` | Both `audience` and `resource` work with bare client IDs, but `requested_token_type=urn:ietf:params:oauth:token-type:access_token` is required (`400 invalid_request` without it). `aud`: `[<client ID>, <gateway ID>]`; `client_id`: `<client ID>`; `azp`: `null`; `exp - iat`: `3600` s (`expires_in: 3599`); `scope`: `entitlements openid offline_access`; `typ`: `JWT` (`alg: RS256`, `kid: rsa1`). Also returned a 31-day refresh token (`aud: <gateway ID>`). |
+| URL form | `aud`, the status of the call | `aud`: `[<client ID>, "https://tx-test-gateway.elixir-on.cloud/"]`. `call gateway --token to-gw-url`: **`200`** (`policy: allowed` at `node`; LS Login exchanged `to-gw-url` for `node` despite `<gateway ID>` not being in `aud`, differing from expectation 5). |
+| Hop 2 | `client_id` at each hop, `exp` minus `iat` at the node | `call gateway --token to-gw`: **`200`** (`hop_limit`: `8` -> `7`, same `sub` and `traceparent` with `trace_origin: received`, `act: null`). `client_id`: `<client ID>` at `gateway`, `<gateway ID>` at `node`. `exp - iat` at `node`: `3600` s (`expires_in: 3599`). |
+| Which form names the node | Which of the four exchanges worked, `aud` of that token, the status of `call node`, and the `TESTBED_TARGET_PARAM` set for T2-T5 | All four worked (`t1-node-id`, `t1-node-res`, `t1-node-url`, `t1-node-both`). `aud` of `t1-node-id`: `[<node ID>, <gateway ID>]` (`t1-node-res`: same; `t1-node-url`: `["https://tx-test-node.elixir-on.cloud/", <gateway ID>]`; `t1-node-both`: `["https://tx-test-node.elixir-on.cloud/", <node ID>, <gateway ID>]`). `call node --token t1-node-id`: **`200`** (`policy: allowed`). `TESTBED_TARGET_PARAM=audience` for T2–T5. |
+| Orchestrator | Status, `aud` at each hop | `call orchestrator --token to-orch`: **`200`** (`hop_limit`: `8` -> `7` -> `6`, `act: null` at all hops). `aud`: `[<client ID>, <orchestrator ID>]` at `orchestrator`, `[<orchestrator ID>, <gateway ID>]` at `gateway`, `[<node ID>, <gateway ID>]` at `node`. |
+| Public client | Both results, and the error if any; "not registered" without a public client | Not registered. |
+| Registration app | What it accepted, and anything that needed approval | Bare client IDs and URL resource indicators were added by the LS Login operators by hand ([A14](../testbed/assumptions.md#assumptions)); group assignments required VO admins. _Add any other approval/UI notes._ |

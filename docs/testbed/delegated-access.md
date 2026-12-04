@@ -56,7 +56,7 @@ Conquest runs a workflow for hours or days, long after the user's tokens have ex
 
 **Testbed.**
 
-- The services, `gateway` and `orchestrator`, exchange the access token they received, once per request, without `requested_token_type`, so that LS Login picks the type. They forward only the access token, and keep nothing after the request. `TESTBED_EXCHANGE_SCOPE` sets the scope they ask for. If LS Login returns a refresh token anyway, the report shows it as decoded claims, or "present", and the service drops it.
+- The services, `gateway` and `orchestrator`, exchange the access token they received, once per request, with `requested_token_type` set to `urn:ietf:params:oauth:token-type:access_token` (LS Login requires `requested_token_type`). They forward only the access token, and keep nothing after the request. `TESTBED_EXCHANGE_SCOPE` sets the scope they ask for. If LS Login returns a refresh token anyway, the report shows it as decoded claims, or "present", and the service drops it.
 - In the session, `--as orchestrator` plays the part of Conquest's long-running side: [T4](../tests/t4-lifetime.md#only-if-that-returned-one) redeems the orchestrator's refresh token with `--audience @gateway`, and calls the gateway with the result.
 
 ## User control

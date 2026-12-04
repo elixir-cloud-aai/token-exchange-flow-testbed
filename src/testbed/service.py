@@ -231,7 +231,11 @@ class Service:
         if not self.enforce_entitlement or required is None:
             report["policy"] = "off"
             return
-        if required in report["entitlements"]["values"]:
+        wanted = _without_authority(required)
+        if any(
+            _without_authority(value) == wanted
+            for value in report["entitlements"]["values"]
+        ):
             report["policy"] = "allowed"
             return
         if "error" in report["entitlements"]:
@@ -239,6 +243,18 @@ class Service:
             raise Stop(HTTP_BAD_GATEWAY, {**report, "refused": "userinfo"})
         report["policy"] = "denied"
         raise Stop(HTTP_FORBIDDEN, {**report, "refused": "entitlement"})
+
+
+def _without_authority(entitlement: str) -> str:
+    """Drop the `#<AUTHORITY>` suffix of an entitlement (AARC-G069).
+
+    Args:
+        entitlement: Entitlement URN.
+
+    Returns:
+        Entitlement without any authority component.
+    """
+    return entitlement.partition("#")[0]
 
 
 def _lifetime(claims: dict[str, Any]) -> dict[str, Any]:

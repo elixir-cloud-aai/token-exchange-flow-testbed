@@ -18,7 +18,7 @@ from testbed.service import (
     respond,
 )
 from testbed.settings import NEXT_HOP, Client, Settings
-from testbed.tokens import Refused, TokenResponse
+from testbed.tokens import TYPE_ACCESS, Refused, TokenResponse
 from testbed.validation import TIMEOUT, HttpClient, InvalidToken
 
 HTTP_LOOP_DETECTED = 508
@@ -75,6 +75,7 @@ def _forward(
             audience=target["audience"],
             resource=target["resource"],
             scope=service.settings.exchange_scope,
+            requested_type=TYPE_ACCESS,
         )
     except Refused as exc:
         return HTTP_BAD_GATEWAY, {
